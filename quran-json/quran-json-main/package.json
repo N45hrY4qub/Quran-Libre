@@ -1,0 +1,12 @@
+{
+  "name": "quran-json",
+  "private": true,
+  "license": "CC-BY-SA-4.0",
+  "scripts": {
+    "site": "node scripts/build-site.mjs",
+    "cdn": "uv run quran-json cdn",
+    "deploy": "npx wrangler deploy",
+    "test": "uv run pytest",
+    "lint": "uv run ruff check . && uv run ruff format --check . && uv run mypy"
+  }
+}
