@@ -3,16 +3,10 @@ import json
 import traceback
 import uno
 import unohelper
-from com.sun.star.lang import XComponent
-from com.sun.star.task import XJobExecutor
-from com.sun.star.ui import (
-    XUIElementFactory,
-    XUIElement,
-    XToolPanel,
-    XSidebarPanel,
-    LayoutSize,
-)
-from com.sun.star.ui.UIElementType import TOOLPANEL
+
+from com.sun.star.ui import XUIElementFactory, XUIElement, XToolPanel, XSidebarPanel, LayoutSize
+from com.sun.star.frame import XDispatchProvider, XDispatch
+from com.sun.star.lang import XServiceInfo, XComponent
 from com.sun.star.awt import (
     XActionListener,
     XTextListener,
@@ -21,670 +15,122 @@ from com.sun.star.awt import (
     Point,
     Size,
 )
+from com.sun.star.beans import PropertyValue
 
-FONT_NAME = "KFGQPC HAFS Uthmanic Script"
-BRACKET_FONT_NAME = "Traditional Arabic"
-FONT_SIZE = 18.0
-PANEL_URL = "private:resource/toolpanel/QuranLibre/MainPanel"
-LOG_PATH = r"C:\QuranLibre\error.log"
+# ---------------------------------------------------------
+# KONFIGURASI & UTILITAS
+# ---------------------------------------------------------
+EXT_DIR = os.path.dirname(os.path.abspath(__file__))
+QURAN_JSON_PATH = os.path.join(EXT_DIR, "quran.json")
+LOG_PATH = os.path.join(os.path.expanduser("~"), "quranlibre_error.log")
+
+COLOR_PRIMARY = 0x0F6B4E      # Hijau Zamrud
+COLOR_PRIMARY_TEXT = 0xFFFFFF
+COLOR_BG = 0xF7F9F8
+COLOR_TEXT = 0x1E2923
+COLOR_MUTED = 0x5A6B63
+
+_ARABIC_DIGITS = str.maketrans(
+    "0123456789",
+    "\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669",
+)
+
+
+_SURAH_NAMES_ID = {
+    1: "Al-Fatihah", 2: "Al-Baqarah", 3: "Ali 'Imran", 4: "An-Nisa'",
+    5: "Al-Ma'idah", 6: "Al-An'am", 7: "Al-A'raf", 8: "Al-Anfal",
+    9: "At-Taubah", 10: "Yunus", 11: "Hud", 12: "Yusuf",
+    13: "Ar-Ra'd", 14: "Ibrahim", 15: "Al-Hijr", 16: "An-Nahl",
+    17: "Al-Isra'", 18: "Al-Kahf", 19: "Maryam", 20: "Taha",
+    21: "Al-Anbiya'", 22: "Al-Hajj", 23: "Al-Mu'minun", 24: "An-Nur",
+    25: "Al-Furqan", 26: "Asy-Syu'ara'", 27: "An-Naml", 28: "Al-Qasas",
+    29: "Al-'Ankabut", 30: "Ar-Rum", 31: "Luqman", 32: "As-Sajdah",
+    33: "Al-Ahzab", 34: "Saba'", 35: "Fatir", 36: "Yasin",
+    37: "As-Saffat", 38: "Sad", 39: "Az-Zumar", 40: "Gafir",
+    41: "Fussilat", 42: "Asy-Syura", 43: "Az-Zukhruf", 44: "Ad-Dukhan",
+    45: "Al-Jasiyah", 46: "Al-Ahqaf", 47: "Muhammad", 48: "Al-Fath",
+    49: "Al-Hujurat", 50: "Qaf", 51: "Az-Zariyat", 52: "At-Tur",
+    53: "An-Najm", 54: "Al-Qamar", 55: "Ar-Rahman", 56: "Al-Waqi'ah",
+    57: "Al-Hadid", 58: "Al-Mujadalah", 59: "Al-Hasyr", 60: "Al-Mumtahanah",
+    61: "As-Saff", 62: "Al-Jumu'ah", 63: "Al-Munafiqun", 64: "At-Tagabun",
+    65: "At-Talaq", 66: "At-Tahrim", 67: "Al-Mulk", 68: "Al-Qalam",
+    69: "Al-Haqqah", 70: "Al-Ma'arij", 71: "Nuh", 72: "Al-Jinn",
+    73: "Al-Muzzammil", 74: "Al-Muddassir", 75: "Al-Qiyamah", 76: "Al-Insan",
+    77: "Al-Mursalat", 78: "An-Naba'", 79: "An-Nazi'at", 80: "'Abasa",
+    81: "At-Takwir", 82: "Al-Infitar", 83: "Al-Mutaffifin", 84: "Al-Insyiqaq",
+    85: "Al-Buruj", 86: "At-Tariq", 87: "Al-A'la", 88: "Al-Gasyiyah",
+    89: "Al-Fajr", 90: "Al-Balad", 91: "Asy-Syams", 92: "Al-Lail",
+    93: "Ad-Duha", 94: "Asy-Syarh", 95: "At-Tin", 96: "Al-'Alaq",
+    97: "Al-Qadr", 98: "Al-Bayyinah", 99: "Az-Zalzalah", 100: "Al-'Adiyat",
+    101: "Al-Qari'ah", 102: "At-Takasur", 103: "Al-'Asr", 104: "Al-Humazah",
+    105: "Al-Fil", 106: "Quraisy", 107: "Al-Ma'un", 108: "Al-Kausar",
+    109: "Al-Kafirun", 110: "An-Nasr", 111: "Al-Lahab", 112: "Al-Ikhlas",
+    113: "Al-Falaq", 114: "An-Nas",
+}
+
+
+def to_arabic_digits(num):
+    return str(num).translate(_ARABIC_DIGITS)
 
 
 def log_error(msg):
     try:
         with open(LOG_PATH, "a", encoding="utf-8") as f:
-            f.write(msg + "\n---\n")
+            f.write(msg + "\n")
     except Exception:
         pass
-
-
-def get_extension_dir():
-    return os.path.dirname(os.path.abspath(__file__))
 
 
 def load_quran_data():
-    json_path = os.path.join(get_extension_dir(), "quran.json")
-    with open(json_path, "r", encoding="utf-8") as f:
-        return json.load(f)
+    if not os.path.exists(QURAN_JSON_PATH):
+        return []
+    with open(QURAN_JSON_PATH, "r", encoding="utf-8") as f:
+        data = json.load(f)
+    if isinstance(data, dict):
+        if "surahs" in data and isinstance(data["surahs"], list):
+            return data["surahs"]
+        return list(data.values())
+    return data
 
 
-def to_arabic_digits(num):
-    trans = str.maketrans("0123456789", "٠١٢٣٤٥٦٧٨٩")
-    return str(num).translate(trans)
+def get_surah_field(surah, keys, default=""):
+    for k in keys:
+        if k in surah and surah[k] is not None:
+            return surah[k]
+    return default
 
 
-def build_quran_string(ayat_list, use_brackets=False, surah_ref=""):
-    RLM = "\u200F"
-    parts = []
-    for num, txt in ayat_list:
-        clean_txt = txt.replace("\u06DD", "").strip()
-        parts.append(f"{clean_txt} {to_arabic_digits(num)}")
-    seg = " ".join(parts)
-
-    if use_brackets:
-        seg = f"{RLM}\uFD3F{RLM}{seg}{RLM}\uFD3E{RLM}"
-
-    if surah_ref:
-        seg = f"{seg} {RLM}[{surah_ref}]{RLM}"
-
-    return seg
-
-
-def insert_ayat_text(
-    ctx,
-    ayat_list,
-    font_size=FONT_SIZE,
-    use_brackets=False,
-    surah_ref="",
-):
-    desktop = ctx.ServiceManager.createInstanceWithContext(
-        "com.sun.star.frame.Desktop", ctx
-    )
-    doc = desktop.getCurrentComponent()
-    if not doc:
-        return
-
-    # 1. LIBREOFFICE WRITER
-    if doc.supportsService("com.sun.star.text.TextDocument"):
-        controller = doc.getCurrentController()
-        view_cursor = controller.getViewCursor()
-        text_obj = doc.getText()
-        t_cursor = text_obj.createTextCursorByRange(view_cursor.getStart())
-
+def get_surah_verses(surah):
+    verses = get_surah_field(surah, ["verses", "ayahs", "ayat", "ayah", "items", "data", "text"], [])
+    if isinstance(verses, dict):
         try:
-            t_cursor.WritingMode = 2  # RL_TB
-            t_cursor.ParaAdjust = 1   # Right align
+            return [verses[k] for k in sorted(verses.keys(), key=lambda x: int(x))]
         except Exception:
-            pass
+            return list(verses.values())
+    return verses
 
-        RLM = "\u200F"
 
-        if use_brackets:
-            buka = f"{RLM}\uFD3F{RLM}"
-            text_obj.insertString(t_cursor, buka, False)
-            t_cursor.goLeft(len(buka), True)
-            t_cursor.CharFontNameComplex = BRACKET_FONT_NAME
-            t_cursor.CharFontName = BRACKET_FONT_NAME
-            t_cursor.CharHeightComplex = float(font_size)
-            t_cursor.CharHeight = float(font_size)
-            t_cursor.collapseToEnd()
+def get_verse_text(v):
+    if isinstance(v, dict):
+        return get_surah_field(v, ["text", "arab", "arabic", "uthmani", "content"], "")
+    return str(v)
 
-        parts = []
-        for num, txt in ayat_list:
-            clean_txt = txt.replace("\u06DD", "").strip()
-            parts.append(f"{clean_txt} {to_arabic_digits(num)}")
-        seg_arab = " ".join(parts)
 
-        text_obj.insertString(t_cursor, seg_arab, False)
-        t_cursor.goLeft(len(seg_arab), True)
-        t_cursor.CharFontNameComplex = FONT_NAME
-        t_cursor.CharFontName = FONT_NAME
-        t_cursor.CharHeightComplex = float(font_size)
-        t_cursor.CharHeight = float(font_size)
-        t_cursor.collapseToEnd()
+def create_prop(name, value):
+    p = PropertyValue()
+    p.Name = name
+    p.Value = value
+    return p
 
-        if use_brackets:
-            tutup = f"{RLM}\uFD3E{RLM}"
-            text_obj.insertString(t_cursor, tutup, False)
-            t_cursor.goLeft(len(tutup), True)
-            t_cursor.CharFontNameComplex = BRACKET_FONT_NAME
-            t_cursor.CharFontName = BRACKET_FONT_NAME
-            t_cursor.CharHeightComplex = float(font_size)
-            t_cursor.CharHeight = float(font_size)
-            t_cursor.collapseToEnd()
 
-        if surah_ref:
-            ref_text = f" {RLM}[{surah_ref}]{RLM} "
-            text_obj.insertString(t_cursor, ref_text, False)
-            t_cursor.goLeft(len(ref_text), True)
-            t_cursor.CharFontNameComplex = BRACKET_FONT_NAME
-            t_cursor.CharFontName = BRACKET_FONT_NAME
-            t_cursor.CharHeightComplex = max(12.0, float(font_size) * 0.85)
-            t_cursor.CharHeight = max(12.0, float(font_size) * 0.85)
-            t_cursor.collapseToEnd()
-
-        try:
-            t_cursor.WritingMode = 2
-            t_cursor.ParaAdjust = 1
-        except Exception:
-            pass
-
-        view_cursor.gotoRange(t_cursor, False)
-
-    # 2. LIBREOFFICE CALC
-    elif doc.supportsService("com.sun.star.sheet.SpreadsheetDocument"):
-        sel = doc.getCurrentSelection()
-        if not sel:
-            return
-        cell = (
-            sel
-            if sel.supportsService("com.sun.star.sheet.SheetCell")
-            else sel.getCellByPosition(0, 0)
-        )
-        full_text = build_quran_string(ayat_list, use_brackets, surah_ref)
-
-        cell.setString(full_text)
-        cell.CharFontNameComplex = FONT_NAME
-        cell.CharFontName = FONT_NAME
-        cell.CharHeightComplex = float(font_size)
-        cell.CharHeight = float(font_size)
-        cell.IsTextWrapped = True
-        cell.WritingMode = 2
-        cell.HoriJustify = 3
-
-    # 3. LIBREOFFICE IMPRESS
-    elif doc.supportsService("com.sun.star.presentation.PresentationDocument"):
-        controller = doc.getCurrentController()
-        page = controller.getCurrentPage()
-        full_text = build_quran_string(ayat_list, use_brackets, surah_ref)
-
-        shape = doc.createInstance("com.sun.star.drawing.TextShape")
-        page.add(shape)
-
-        shape.setPosition(Point(2000, 3000))
-        shape.setSize(Size(22000, 6000))
-        shape.TextAutoGrowHeight = True
-        shape.TextHorizontalAdjust = 0
-
-        text_obj = shape.getText()
-        t_cursor = text_obj.createTextCursor()
-        text_obj.insertString(t_cursor, full_text, False)
-        t_cursor.goLeft(len(full_text), True)
-        t_cursor.CharFontNameComplex = FONT_NAME
-        t_cursor.CharFontName = FONT_NAME
-        t_cursor.CharHeightComplex = float(font_size)
-        t_cursor.CharHeight = float(font_size)
-        t_cursor.ParaAdjust = 1
-        t_cursor.WritingMode = 2
-
-
-class PanelController:
-    def __init__(self, container, ctx, quran_data, all_surah_keys):
-        self.container = container
-        self.ctx = ctx
-        self.quran_data = quran_data
-        self.all_surah_keys = all_surah_keys
-        self.filtered_keys = list(all_surah_keys)
-        self._updating = False
-
-    def format_surah_label(self, key):
-        info = self.quran_data[key]
-        nama_latin = info.get("name_latin") or f"Surah {key}"
-        nama_arab = info.get("name", "")
-        if nama_arab:
-            return f"{key}. {nama_latin} ({nama_arab})"
-        return f"{key}. {nama_latin}"
-
-    def get_current_total_ayat(self):
-        cb = self.container.getControl("cbSurah")
-        idx = cb.getSelectedItemPos()
-        if 0 <= idx < len(self.filtered_keys):
-            key = self.filtered_keys[idx]
-            return len(self.quran_data[key].get("text", []))
-        return 0
-
-    def update_surah_info(self, reset_range=True):
-        total = self.get_current_total_ayat()
-        lbl_info = self.container.getControl("lblInfo")
-        if total > 0:
-            lbl_info.setText(f"Total: {total} ayat")
-        else:
-            lbl_info.setText("Surah tidak ditemukan")
-
-        if reset_range and total > 0:
-            self._updating = True
-            try:
-                self.container.getControl("tfAwal").setText("1")
-                self.container.getControl("tfAkhir").setText(str(total))
-            finally:
-                self._updating = False
-
-    def filter_surah(self, query):
-        q = query.strip().lower()
-        new_keys = []
-        for k in self.all_surah_keys:
-            info = self.quran_data[k]
-            nama_latin = (info.get("name_latin") or "").lower()
-            nama_arab = (info.get("name") or "").lower()
-            if not q or q in k or q in nama_latin or q in nama_arab:
-                new_keys.append(k)
-
-        self.filtered_keys = new_keys
-        cb = self.container.getControl("cbSurah")
-        cb_model = cb.getModel()
-        cb_model.StringItemList = tuple(
-            self.format_surah_label(k) for k in self.filtered_keys
-        )
-        cb_model.SelectedItems = (0,) if self.filtered_keys else ()
-        self.update_surah_info(reset_range=True)
-
-    def _clamp_field(self, control_name):
-        if self._updating:
-            return
-        total = self.get_current_total_ayat()
-        if total <= 0:
-            return
-        ctrl = self.container.getControl(control_name)
-        raw = ctrl.getText().strip()
-        if not raw:
-            return
-        if raw.isdigit():
-            if int(raw) > total:
-                self._updating = True
-                try:
-                    ctrl.setText(str(total))
-                finally:
-                    self._updating = False
-        else:
-            digits = "".join(ch for ch in raw if ch.isdigit())
-            self._updating = True
-            try:
-                ctrl.setText(digits)
-            finally:
-                self._updating = False
-
-    def clamp_ayat_awal(self):
-        self._clamp_field("tfAwal")
-
-    def clamp_ayat_akhir(self):
-        self._clamp_field("tfAkhir")
-
-    def do_insert(self):
-        cb = self.container.getControl("cbSurah")
-        idx = cb.getSelectedItemPos()
-        if idx < 0 or idx >= len(self.filtered_keys):
-            return
-
-        surah_key = self.filtered_keys[idx]
-        surah_info = self.quran_data[surah_key]
-        texts = surah_info.get("text", [])
-        total_ayat = len(texts)
-        if total_ayat == 0:
-            return
-
-        try:
-            ayat_awal = int(self.container.getControl("tfAwal").getText().strip())
-        except ValueError:
-            ayat_awal = 1
-
-        try:
-            ayat_akhir = int(self.container.getControl("tfAkhir").getText().strip())
-        except ValueError:
-            ayat_akhir = total_ayat
-
-        try:
-            font_size = float(self.container.getControl("tfFontSize").getText().strip())
-            if font_size < 6.0 or font_size > 72.0:
-                font_size = FONT_SIZE
-        except ValueError:
-            font_size = FONT_SIZE
-
-        ayat_awal = max(1, min(ayat_awal, total_ayat))
-        ayat_akhir = max(ayat_awal, min(ayat_akhir, total_ayat))
-
-        use_brackets = bool(self.container.getControl("chkBrackets").getState())
-        include_surah = bool(self.container.getControl("chkSurahName").getState())
-
-        surah_ref = ""
-        if include_surah:
-            nama_arab = (
-                surah_info.get("name")
-                or surah_info.get("name_latin")
-                or f"سورة {surah_key}"
-            )
-            if ayat_awal == ayat_akhir:
-                surah_ref = f"{nama_arab}: {to_arabic_digits(ayat_awal)}"
-            else:
-                surah_ref = (
-                    f"{nama_arab}: {to_arabic_digits(ayat_awal)}-{to_arabic_digits(ayat_akhir)}"
-                )
-
-        ayat_list = [(i, texts[i - 1]) for i in range(ayat_awal, ayat_akhir + 1)]
-        insert_ayat_text(self.ctx, ayat_list, font_size, use_brackets, surah_ref)
-
-
-class SearchListener(unohelper.Base, XTextListener):
-    def __init__(self, ctrl):
-        self.ctrl = ctrl
-
-    def textChanged(self, event):
-        try:
-            self.ctrl.filter_surah(self.ctrl.container.getControl("tfSearch").getText())
-        except Exception:
-            log_error(traceback.format_exc())
-
-    def disposing(self, event):
-        pass
-
-
-class SurahSelectListener(unohelper.Base, XItemListener):
-    def __init__(self, ctrl):
-        self.ctrl = ctrl
-
-    def itemStateChanged(self, event):
-        try:
-            self.ctrl.update_surah_info(reset_range=True)
-        except Exception:
-            log_error(traceback.format_exc())
-
-    def disposing(self, event):
-        pass
-
-
-class AyatAwalListener(unohelper.Base, XTextListener):
-    def __init__(self, ctrl):
-        self.ctrl = ctrl
-
-    def textChanged(self, event):
-        try:
-            self.ctrl.clamp_ayat_awal()
-        except Exception:
-            log_error(traceback.format_exc())
-
-    def disposing(self, event):
-        pass
-
-
-class AyatAkhirListener(unohelper.Base, XTextListener):
-    def __init__(self, ctrl):
-        self.ctrl = ctrl
-
-    def textChanged(self, event):
-        try:
-            self.ctrl.clamp_ayat_akhir()
-        except Exception:
-            log_error(traceback.format_exc())
-
-    def disposing(self, event):
-        pass
-
-
-class InsertListener(unohelper.Base, XActionListener):
-    def __init__(self, ctrl):
-        self.ctrl = ctrl
-
-    def actionPerformed(self, event):
-        try:
-            self.ctrl.do_insert()
-        except Exception:
-            log_error(traceback.format_exc())
-
-    def disposing(self, event):
-        pass
-
-
-def _make_control(ctx, smgr, model_service, ctrl_service):
-    model = smgr.createInstanceWithContext(model_service, ctx)
-    ctrl = smgr.createInstanceWithContext(ctrl_service, ctx)
-    ctrl.setModel(model)
-    return model, ctrl
-
-
-def _style_font(model, name="Segoe UI", height=9.5, weight=100.0, color=0x1F2937):
-    try:
-        model.FontName = name
-        model.FontHeight = float(height)
-        model.FontWeight = float(weight)
-        model.TextColor = color
-    except Exception:
-        pass
-
-
-def build_controls_into_container(ctx, container, quran_data, surah_keys):
-    smgr = ctx.ServiceManager
-
-    # Latar belakang container lembut
-    try:
-        container.getModel().BackgroundColor = 0xF7F9FC
-    except Exception:
-        pass
-
-    W = 236
-    X = 12
-    y = 12
-
-    # --- HEADER MODERN ---
-    m, c = _make_control(
-        ctx,
-        smgr,
-        "com.sun.star.awt.UnoControlFixedTextModel",
-        "com.sun.star.awt.UnoControlFixedText",
-    )
-    m.Label = "Mushaf Utsmani"
-    m.BackgroundColor = 0x0F6B4E
-    m.Align = 1  # Center
-    _style_font(m, height=11.0, weight=150.0, color=0xFFFFFF)
-    container.addControl("lblHeader", c)
-    c.setPosSize(X, y, W, 32, 15)
-    y += 42
-
-    # --- PENCARIAN SURAH ---
-    m, c = _make_control(
-        ctx,
-        smgr,
-        "com.sun.star.awt.UnoControlFixedTextModel",
-        "com.sun.star.awt.UnoControlFixedText",
-    )
-    m.Label = "Cari Surah"
-    _style_font(m, height=9.0, weight=150.0, color=0x374151)
-    container.addControl("lblSearch", c)
-    c.setPosSize(X, y, W, 20, 15)
-    y += 22
-
-    m, c = _make_control(
-        ctx,
-        smgr,
-        "com.sun.star.awt.UnoControlEditModel",
-        "com.sun.star.awt.UnoControlEdit",
-    )
-    m.BackgroundColor = 0xFFFFFF
-    _style_font(m, height=9.5, weight=100.0, color=0x111827)
-    container.addControl("tfSearch", c)
-    c.setPosSize(X, y, W, 28, 15)
-    y += 38
-
-    # --- PILIH SURAH ---
-    m, c = _make_control(
-        ctx,
-        smgr,
-        "com.sun.star.awt.UnoControlFixedTextModel",
-        "com.sun.star.awt.UnoControlFixedText",
-    )
-    m.Label = "Pilih Surah"
-    _style_font(m, height=9.0, weight=150.0, color=0x374151)
-    container.addControl("lblSurah", c)
-    c.setPosSize(X, y, W, 20, 15)
-    y += 22
-
-    m, c = _make_control(
-        ctx,
-        smgr,
-        "com.sun.star.awt.UnoControlListBoxModel",
-        "com.sun.star.awt.UnoControlListBox",
-    )
-    m.Dropdown = True
-    m.BackgroundColor = 0xFFFFFF
-    m.StringItemList = tuple(
-        f"{k}. {quran_data[k].get('name_latin', f'Surah {k}')} ({quran_data[k].get('name', '')})"
-        for k in surah_keys
-    )
-    m.SelectedItems = (0,)
-    _style_font(m, height=9.5, weight=100.0, color=0x111827)
-    container.addControl("cbSurah", c)
-    c.setPosSize(X, y, W, 28, 15)
-    y += 32
-
-    total_awal = len(quran_data[surah_keys[0]].get("text", [])) if surah_keys else 0
-    m, c = _make_control(
-        ctx,
-        smgr,
-        "com.sun.star.awt.UnoControlFixedTextModel",
-        "com.sun.star.awt.UnoControlFixedText",
-    )
-    m.Label = f"Total: {total_awal} ayat"
-    _style_font(m, height=8.5, weight=100.0, color=0x0F6B4E)
-    container.addControl("lblInfo", c)
-    c.setPosSize(X, y, W, 20, 15)
-    y += 26
-
-    # --- GARIS PEMISAH ---
-    m, c = _make_control(
-        ctx,
-        smgr,
-        "com.sun.star.awt.UnoControlFixedLineModel",
-        "com.sun.star.awt.UnoControlFixedLine",
-    )
-    container.addControl("line1", c)
-    c.setPosSize(X, y, W, 6, 15)
-    y += 14
-
-    # --- AYAT AWAL & AKHIR ---
-    half = 110
-    gap = 16
-
-    m, c = _make_control(
-        ctx,
-        smgr,
-        "com.sun.star.awt.UnoControlFixedTextModel",
-        "com.sun.star.awt.UnoControlFixedText",
-    )
-    m.Label = "Ayat Awal"
-    _style_font(m, height=9.0, weight=150.0, color=0x374151)
-    container.addControl("lblAwal", c)
-    c.setPosSize(X, y, half, 20, 15)
-
-    m, c = _make_control(
-        ctx,
-        smgr,
-        "com.sun.star.awt.UnoControlFixedTextModel",
-        "com.sun.star.awt.UnoControlFixedText",
-    )
-    m.Label = "Ayat Akhir"
-    _style_font(m, height=9.0, weight=150.0, color=0x374151)
-    container.addControl("lblAkhir", c)
-    c.setPosSize(X + half + gap, y, half, 20, 15)
-    y += 22
-
-    m, c = _make_control(
-        ctx,
-        smgr,
-        "com.sun.star.awt.UnoControlEditModel",
-        "com.sun.star.awt.UnoControlEdit",
-    )
-    m.Text = "1"
-    m.BackgroundColor = 0xFFFFFF
-    _style_font(m, height=9.5, weight=100.0, color=0x111827)
-    container.addControl("tfAwal", c)
-    c.setPosSize(X, y, half, 28, 15)
-
-    m, c = _make_control(
-        ctx,
-        smgr,
-        "com.sun.star.awt.UnoControlEditModel",
-        "com.sun.star.awt.UnoControlEdit",
-    )
-    m.Text = str(total_awal)
-    m.BackgroundColor = 0xFFFFFF
-    _style_font(m, height=9.5, weight=100.0, color=0x111827)
-    container.addControl("tfAkhir", c)
-    c.setPosSize(X + half + gap, y, half, 28, 15)
-    y += 38
-
-    # --- UKURAN FONT ---
-    m, c = _make_control(
-        ctx,
-        smgr,
-        "com.sun.star.awt.UnoControlFixedTextModel",
-        "com.sun.star.awt.UnoControlFixedText",
-    )
-    m.Label = "Ukuran Font"
-    _style_font(m, height=9.0, weight=150.0, color=0x374151)
-    container.addControl("lblFontSize", c)
-    c.setPosSize(X, y, W, 20, 15)
-    y += 22
-
-    m, c = _make_control(
-        ctx,
-        smgr,
-        "com.sun.star.awt.UnoControlEditModel",
-        "com.sun.star.awt.UnoControlEdit",
-    )
-    m.Text = str(int(FONT_SIZE))
-    m.BackgroundColor = 0xFFFFFF
-    _style_font(m, height=9.5, weight=100.0, color=0x111827)
-    container.addControl("tfFontSize", c)
-    c.setPosSize(X, y, 80, 28, 15)
-
-    m, c = _make_control(
-        ctx,
-        smgr,
-        "com.sun.star.awt.UnoControlFixedTextModel",
-        "com.sun.star.awt.UnoControlFixedText",
-    )
-    m.Label = "pt (6–72)"
-    _style_font(m, height=9.0, weight=100.0, color=0x6B7280)
-    container.addControl("lblPt", c)
-    c.setPosSize(X + 90, y + 4, 120, 22, 15)
-    y += 40
-
-    # --- GARIS PEMISAH ---
-    m, c = _make_control(
-        ctx,
-        smgr,
-        "com.sun.star.awt.UnoControlFixedLineModel",
-        "com.sun.star.awt.UnoControlFixedLine",
-    )
-    container.addControl("line2", c)
-    c.setPosSize(X, y, W, 6, 15)
-    y += 14
-
-    # --- OPSI FORMAT ---
-    m, c = _make_control(
-        ctx,
-        smgr,
-        "com.sun.star.awt.UnoControlCheckBoxModel",
-        "com.sun.star.awt.UnoControlCheckBox",
-    )
-    m.Label = "Kurung ornamen ayat"
-    m.State = 1
-    _style_font(m, height=9.2, weight=100.0, color=0x1F2937)
-    container.addControl("chkBrackets", c)
-    c.setPosSize(X, y, W, 24, 15)
-    y += 28
-
-    m, c = _make_control(
-        ctx,
-        smgr,
-        "com.sun.star.awt.UnoControlCheckBoxModel",
-        "com.sun.star.awt.UnoControlCheckBox",
-    )
-    m.Label = "Sertakan nama surah Arab"
-    m.State = 1
-    _style_font(m, height=9.2, weight=100.0, color=0x1F2937)
-    container.addControl("chkSurahName", c)
-    c.setPosSize(X, y, W, 24, 15)
-    y += 38
-
-    # --- TOMBOL UTAMA ---
-    m, c = _make_control(
-        ctx,
-        smgr,
-        "com.sun.star.awt.UnoControlButtonModel",
-        "com.sun.star.awt.UnoControlButton",
-    )
-    m.Label = "Sisipkan Ayat"
-    m.DefaultButton = True
-    m.BackgroundColor = 0x0F6B4E
-    _style_font(m, height=10.0, weight=150.0, color=0xFFFFFF)
-    container.addControl("btnInsert", c)
-    c.setPosSize(X, y, W, 38, 15)
-
+# ---------------------------------------------------------
+# FUNGSI RELAYOUT OTOMATIS (AUTO-RESIZE)
+# ---------------------------------------------------------
 def relayout_controls(container, width):
-    """Sesuaikan lebar dan posisi semua kontrol secara otomatis saat panel di-resize."""
     try:
         if not container or width <= 0:
             return
         pad = 12
-        # Minimal lebar isi 180px agar kontrol tidak bertumpuk saat panel terlalu sempit
         W = max(180, int(width) - (pad * 2))
         gap = 12
         half = max(80, (W - gap) // 2)
@@ -695,7 +141,6 @@ def relayout_controls(container, width):
                 pos = ctrl.getPosSize()
                 ctrl.setPosSize(x, pos.Y, w, pos.Height, 15)
 
-        # Kontrol satu kolom penuh
         for name in (
             "lblHeader",
             "lblSearch",
@@ -712,13 +157,11 @@ def relayout_controls(container, width):
         ):
             _resize(name, pad, W)
 
-        # Kontrol dua kolom (Ayat Awal & Ayat Akhir)
         _resize("lblAwal", pad, half)
         _resize("tfAwal", pad, half)
         _resize("lblAkhir", pad + half + gap, half)
         _resize("tfAkhir", pad + half + gap, half)
 
-        # Baris Ukuran Font (kotak angka + teks pt)
         font_box_w = min(84, max(60, W // 3))
         _resize("tfFontSize", pad, font_box_w)
         _resize("lblPt", pad + font_box_w + 10, max(60, W - font_box_w - 10))
@@ -726,12 +169,23 @@ def relayout_controls(container, width):
         log_error(traceback.format_exc())
 
 
+# ---------------------------------------------------------
+# LISTENER KONTROL UI
+# ---------------------------------------------------------
 class ResizeListener(unohelper.Base, XWindowListener):
     def __init__(self, container):
         self.container = container
 
     def windowResized(self, event):
-        relayout_controls(self.container, event.Width)
+        try:
+            log_error(f"windowResized: {event.Width}x{event.Height}")
+            w = max(220, event.Width)
+            h = max(400, event.Height)
+            self.container.setPosSize(0, 0, w, h, 15)
+            self.container.setVisible(True)
+            relayout_controls(self.container, w)
+        except Exception:
+            log_error(traceback.format_exc())
 
     def windowMoved(self, event):
         pass
@@ -739,9 +193,13 @@ class ResizeListener(unohelper.Base, XWindowListener):
     def windowShown(self, event):
         try:
             ps = self.container.getPosSize()
-            relayout_controls(self.container, ps.Width)
+            w = max(220, ps.Width)
+            h = max(400, ps.Height)
+            self.container.setPosSize(0, 0, w, h, 15)
+            self.container.setVisible(True)
+            relayout_controls(self.container, w)
         except Exception:
-            pass
+            log_error(traceback.format_exc())
 
     def windowHidden(self, event):
         pass
@@ -749,89 +207,600 @@ class ResizeListener(unohelper.Base, XWindowListener):
     def disposing(self, event):
         pass
 
-def attach_listeners(container, ctrl):
-    container.getControl("tfSearch").addTextListener(SearchListener(ctrl))
-    container.getControl("cbSurah").addItemListener(SurahSelectListener(ctrl))
-    container.getControl("tfAwal").addTextListener(AyatAwalListener(ctrl))
-    container.getControl("tfAkhir").addTextListener(AyatAkhirListener(ctrl))
-    container.getControl("btnInsert").addActionListener(InsertListener(ctrl))
+
+class SearchTextListener(unohelper.Base, XTextListener):
+    def __init__(self, ctrl):
+        self.ctrl = ctrl
+
+    def textChanged(self, event):
+        self.ctrl.filter_surahs()
+
+    def disposing(self, event):
+        pass
 
 
-class QuranLibrePanel(unohelper.Base, XUIElement, XToolPanel, XSidebarPanel, XComponent):
-    def __init__(self, ctx, frame, parent_window):
+class SurahItemListener(unohelper.Base, XItemListener):
+    def __init__(self, ctrl):
+        self.ctrl = ctrl
+
+    def itemStateChanged(self, event):
+        self.ctrl.on_surah_selected()
+
+    def disposing(self, event):
+        pass
+
+
+class InsertActionListener(unohelper.Base, XActionListener):
+    def __init__(self, ctrl):
+        self.ctrl = ctrl
+
+    def actionPerformed(self, event):
+        self.ctrl.insert_selected_verses()
+
+    def disposing(self, event):
+        pass
+
+
+# ---------------------------------------------------------
+# LOGIKA UTAMA PANEL
+# ---------------------------------------------------------
+class QuranLibreController:
+    def __init__(self, ctx, container):
         self.ctx = ctx
-        self.frame = frame
-        self.parent_window = parent_window
-        self.container = None
+        self.container = container
+        self.surahs = load_quran_data()
+        self.filtered_surahs = list(self.surahs)
+        self.selected_surah = None
+        self.populate_surah_list(self.filtered_surahs)
+
+    def _get_surah_label(self, s, idx=None):
+        num = get_surah_field(
+            s, ["id", "number", "nomor", "index", "no", "surah_number", "number_of_surah"], ""
+        )
+        if not num and idx is not None:
+            num = idx + 1
+        latin = get_surah_field(
+            s, ["transliteration", "name_latin", "namaLatin", "englishName", "name_en", "name"], ""
+        )
+        arab = get_surah_field(
+            s, ["name", "nama", "arabicName", "name_arabic", "name_ar"], ""
+        )
         try:
-            self.quran_data = load_quran_data()
-            self.surah_keys = sorted(self.quran_data.keys(), key=lambda x: int(x))
+            n_int = int(num)
+            if n_int in _SURAH_NAMES_ID:
+                latin = _SURAH_NAMES_ID[n_int]
+        except Exception:
+            pass
+        if latin and arab and latin != arab:
+            return f"{num}. {latin} - {arab}"
+        return f"{num}. {latin or arab}"
 
-            smgr = ctx.ServiceManager
-            toolkit = smgr.createInstanceWithContext("com.sun.star.awt.Toolkit", ctx)
+    def populate_surah_list(self, items):
+        cb = self.container.getControl("cbSurah")
+        if not cb:
+            return
+        model = cb.getModel()
+        model.StringItemList = tuple(self._get_surah_label(s, i) for i, s in enumerate(items))
+        if items:
+            cb.selectItemPos(0, True)
+            self.selected_surah = items[0]
+            self.update_surah_info()
 
-            self.model = smgr.createInstanceWithContext(
-                "com.sun.star.awt.UnoControlContainerModel", ctx
-            )
-            self.container = smgr.createInstanceWithContext(
-                "com.sun.star.awt.UnoControlContainer", ctx
-            )
-            self.container.setModel(self.model)
-            self.container.createPeer(toolkit, parent_window)
-            self.container.setPosSize(0, 0, 260, 420, 15)
+    def filter_surahs(self):
+        tf = self.container.getControl("tfSearch")
+        if not tf:
+            return
+        q = tf.getText().strip().lower()
+        if not q:
+            self.filtered_surahs = list(self.surahs)
+        else:
+            self.filtered_surahs = [
+                s for s in self.surahs if q in self._get_surah_label(s).lower()
+            ]
+        self.populate_surah_list(self.filtered_surahs)
 
-            build_controls_into_container(
-                ctx, self.container, self.quran_data, self.surah_keys
-            )
-            self.container.setVisible(True)
+    def on_surah_selected(self):
+        cb = self.container.getControl("cbSurah")
+        if not cb:
+            return
+        idx = cb.getSelectedItemPos()
+        if 0 <= idx < len(self.filtered_surahs):
+            self.selected_surah = self.filtered_surahs[idx]
+            self.update_surah_info()
 
-            self.ctrl = PanelController(
-                self.container, ctx, self.quran_data, self.surah_keys
+    def update_surah_info(self):
+        if not self.selected_surah:
+            return
+        verses = get_surah_verses(self.selected_surah)
+        total = len(verses)
+        if total == 0:
+            total = int(get_surah_field(self.selected_surah, ["total_verses", "numberOfAyahs", "jumlah_ayat", "jumlahAyat", "verse_count", "ayah_count"], 0) or 0)
+        lbl = self.container.getControl("lblInfo")
+        if lbl:
+            lbl.setText(f"Total: {total} ayat")
+        tf_awal = self.container.getControl("tfAwal")
+        tf_akhir = self.container.getControl("tfAkhir")
+        if tf_awal:
+            tf_awal.setText("1")
+        if tf_akhir:
+            tf_akhir.setText(str(min(1, total) if total > 0 else 1))
+
+    def insert_selected_verses(self):
+        try:
+            if not self.selected_surah:
+                return
+            verses = get_surah_verses(self.selected_surah)
+            total = len(verses)
+            if total == 0:
+                return
+
+            try:
+                awal = int(self.container.getControl("tfAwal").getText().strip())
+            except Exception:
+                awal = 1
+            try:
+                akhir = int(self.container.getControl("tfAkhir").getText().strip())
+            except Exception:
+                akhir = awal
+            try:
+                font_size = float(
+                    self.container.getControl("tfFontSize").getText().strip()
+                )
+                font_size = max(6.0, min(72.0, font_size))
+            except Exception:
+                font_size = 18.0
+
+            awal = max(1, min(awal, total))
+            akhir = max(awal, min(akhir, total))
+
+            use_brackets = self.container.getControl("chkBrackets").getState() == 1
+            use_surah_name = self.container.getControl("chkSurahName").getState() == 1
+            use_verse_num = True
+            per_baris = False
+            try:
+                _c_vn = self.container.getControl("chkVerseNum")
+                if _c_vn:
+                    use_verse_num = (_c_vn.getModel().State == 1)
+                _c_pb = self.container.getControl("chkPerBaris")
+                if _c_pb:
+                    per_baris = (_c_pb.getModel().State == 1)
+            except Exception:
+                pass
+
+            parts = []
+            for i in range(awal - 1, akhir):
+                txt = get_verse_text(verses[i]).strip()
+                num_ar = to_arabic_digits(i + 1)
+                parts.append(f"{txt} {num_ar}" if use_verse_num else f"{txt}")
+
+            verses_body = "\n".join(parts) if per_baris else " ".join(parts)
+            ref = ""
+            if use_surah_name:
+                nama_ar = get_surah_field(
+                    self.selected_surah, ["name", "nama", "arabicName", "name_arabic"], ""
+                )
+                if awal == akhir:
+                    ref = f" [{nama_ar}: {to_arabic_digits(awal)}]"
+                else:
+                    ref = f" [{nama_ar}: {to_arabic_digits(awal)}-{to_arabic_digits(akhir)}]"
+
+            body = verses_body
+            if use_brackets:
+                body = f"\ufd3f {body} \ufd3e"
+            body += ref
+
+            desktop = self.ctx.ServiceManager.createInstanceWithContext(
+                "com.sun.star.frame.Desktop", self.ctx
             )
-            attach_listeners(self.container, self.ctrl)
+            doc = desktop.getCurrentComponent()
+            if not doc:
+                return
+
+            if doc.supportsService("com.sun.star.text.TextDocument"):
+                vc = doc.getCurrentController().getViewCursor()
+                text = vc.getText()
+                cursor = text.createTextCursorByRange(vc)
+                cursor.setPropertyValue(
+                    "ParaAdjust",
+                    uno.Enum("com.sun.star.style.ParagraphAdjust", "RIGHT"),
+                )
+                cursor.setPropertyValue(
+                    "WritingMode",
+                    uno.getConstantByName("com.sun.star.text.WritingMode2.RL_TB"),
+                )
+
+                def _insert_seg(seg_text, font_complex):
+                    if not seg_text:
+                        return
+                    cursor.setPropertyValue("CharFontNameComplex", font_complex)
+                    cursor.setPropertyValue("CharFontName", "Traditional Arabic")
+                    cursor.setPropertyValue("CharHeightComplex", font_size)
+                    cursor.setPropertyValue("CharHeight", font_size)
+                    text.insertString(cursor, seg_text, False)
+                    cursor.collapseToEnd()
+
+                if per_baris and use_brackets:
+                    for idx, p_txt in enumerate(parts):
+                        if idx > 0:
+                            _insert_seg("\n", "Traditional Arabic")
+                        _insert_seg("\ufd3f ", "Traditional Arabic")
+                        _insert_seg(p_txt, "KFGQPC HAFS Uthmanic Script")
+                        _insert_seg(" \ufd3e", "Traditional Arabic")
+                else:
+                    if use_brackets:
+                        _insert_seg("\ufd3f ", "Traditional Arabic")
+                    _insert_seg(verses_body, "KFGQPC HAFS Uthmanic Script")
+                    if use_brackets:
+                        _insert_seg(" \ufd3e", "Traditional Arabic")
+                if ref:
+                    _insert_seg(ref, "Traditional Arabic")
+
+            elif doc.supportsService("com.sun.star.sheet.SpreadsheetDocument"):
+                sel = doc.getCurrentSelection()
+                if sel and sel.supportsService("com.sun.star.sheet.SheetCell"):
+                    sel.setString("")
+                    sel.IsTextWrapped = True
+                    sel.WritingMode = uno.getConstantByName(
+                        "com.sun.star.text.WritingMode2.RL_TB"
+                    )
+                    sel.HoriJustify = uno.Enum("com.sun.star.table.CellHoriJustify", "RIGHT")
+                    text = sel.getText()
+                    cursor = text.createTextCursor()
+
+                    def _insert_calc(seg_text, font_complex):
+                        if not seg_text:
+                            return
+                        cursor.setPropertyValue("CharFontNameComplex", font_complex)
+                        cursor.setPropertyValue("CharFontName", "Traditional Arabic")
+                        cursor.setPropertyValue("CharHeightComplex", font_size)
+                        cursor.setPropertyValue("CharHeight", font_size)
+                        text.insertString(cursor, seg_text, False)
+                        cursor.collapseToEnd()
+
+                    if per_baris and use_brackets:
+                        for idx, p_txt in enumerate(parts):
+                            if idx > 0:
+                                _insert_calc("\n", "Traditional Arabic")
+                            _insert_calc("\ufd3f ", "Traditional Arabic")
+                            _insert_calc(p_txt, "KFGQPC HAFS Uthmanic Script")
+                            _insert_calc(" \ufd3e", "Traditional Arabic")
+                    else:
+                        if use_brackets:
+                            _insert_calc("\ufd3f ", "Traditional Arabic")
+                        _insert_calc(verses_body, "KFGQPC HAFS Uthmanic Script")
+                        if use_brackets:
+                            _insert_calc(" \ufd3e", "Traditional Arabic")
+                    if ref:
+                        _insert_calc(ref, "Traditional Arabic")
+
+            elif doc.supportsService("com.sun.star.presentation.PresentationDocument"):
+                page = doc.getCurrentController().getCurrentPage()
+                shape = doc.createInstance("com.sun.star.drawing.TextShape")
+                shape.setPosition(Point(2000, 3000))
+                shape.setSize(Size(22000, 4000))
+                page.add(shape)
+                text = shape.getText()
+                cursor = text.createTextCursor()
+                cursor.setPropertyValue(
+                    "ParaAdjust",
+                    uno.Enum("com.sun.star.style.ParagraphAdjust", "RIGHT"),
+                )
+                cursor.setPropertyValue(
+                    "WritingMode",
+                    uno.getConstantByName("com.sun.star.text.WritingMode2.RL_TB"),
+                )
+
+                def _insert_imp(seg_text, font_complex):
+                    if not seg_text:
+                        return
+                    cursor.setPropertyValue("CharFontNameComplex", font_complex)
+                    cursor.setPropertyValue("CharFontName", "Traditional Arabic")
+                    cursor.setPropertyValue("CharHeightComplex", font_size)
+                    cursor.setPropertyValue("CharHeight", font_size)
+                    text.insertString(cursor, seg_text, False)
+                    cursor.collapseToEnd()
+
+                if per_baris and use_brackets:
+                    for idx, p_txt in enumerate(parts):
+                        if idx > 0:
+                            _insert_imp("\n", "Traditional Arabic")
+                        _insert_imp("\ufd3f ", "Traditional Arabic")
+                        _insert_imp(p_txt, "KFGQPC HAFS Uthmanic Script")
+                        _insert_imp(" \ufd3e", "Traditional Arabic")
+                else:
+                    if use_brackets:
+                        _insert_imp("\ufd3f ", "Traditional Arabic")
+                    _insert_imp(verses_body, "KFGQPC HAFS Uthmanic Script")
+                    if use_brackets:
+                        _insert_imp(" \ufd3e", "Traditional Arabic")
+                if ref:
+                    _insert_imp(ref, "Traditional Arabic")
+
         except Exception:
             log_error(traceback.format_exc())
-	
-	self.resize_listener = ResizeListener(self.container)
+
+
+# ---------------------------------------------------------
+# PEMBANGUNAN UI SIDEBAR
+# ---------------------------------------------------------
+def _add_control(container, smgr, ctx, service, name, x, y, w, h, props):
+    model = smgr.createInstanceWithContext(service, ctx)
+    for k, v in props.items():
+        try:
+            model.setPropertyValue(k, v)
+        except Exception:
+            pass
+    ctrl_service = service.replace("Model", "")
+    ctrl = smgr.createInstanceWithContext(ctrl_service, ctx)
+    ctrl.setModel(model)
+    container.addControl(name, ctrl)
+    ctrl.setPosSize(x, y, w, h, 15)
+    try:
+        ctrl.setVisible(True)
+    except Exception:
+        pass
+    return ctrl
+
+
+def build_controls_into_container(container, ctx):
+    smgr = ctx.ServiceManager
+    pad = 12
+    W = 246
+    half = (W - 12) // 2
+
+    y = 10
+    _add_control(
+        container, smgr, ctx,
+        "com.sun.star.awt.UnoControlFixedTextModel", "lblHeader",
+        pad, y, W, 28,
+        {
+            "Label": "  Quran Libre (Mushaf Madinah)",
+            "BackgroundColor": COLOR_PRIMARY,
+            "TextColor": COLOR_PRIMARY_TEXT,
+            "FontName": "Segoe UI",
+            "FontHeight": 10.5,
+            "FontWeight": 150.0,
+            "VerticalAlign": 1,
+        },
+    )
+    y += 38
+
+    _add_control(
+        container, smgr, ctx,
+        "com.sun.star.awt.UnoControlFixedTextModel", "lblSearch",
+        pad, y, W, 24,
+        {"Label": "Cari Surah (Nomor / Nama):", "FontName": "Segoe UI", "FontHeight": 9.0, "TextColor": COLOR_TEXT},
+    )
+    y += 24
+    _add_control(
+        container, smgr, ctx,
+        "com.sun.star.awt.UnoControlEditModel", "tfSearch",
+        pad, y, W, 24,
+        {"FontName": "Segoe UI", "FontHeight": 9.5},
+    )
+    y += 32
+
+    _add_control(
+        container, smgr, ctx,
+        "com.sun.star.awt.UnoControlFixedTextModel", "lblSurah",
+        pad, y, W, 24,
+        {"Label": "Pilih Surah:", "FontName": "Segoe UI", "FontHeight": 9.0, "TextColor": COLOR_TEXT},
+    )
+    y += 24
+    _add_control(
+        container, smgr, ctx,
+        "com.sun.star.awt.UnoControlListBoxModel", "cbSurah",
+        pad, y, W, 26,
+        {"Dropdown": True, "FontName": "Segoe UI", "FontHeight": 9.5},
+    )
+    y += 30
+    _add_control(
+        container, smgr, ctx,
+        "com.sun.star.awt.UnoControlFixedTextModel", "lblInfo",
+        pad, y, W, 24,
+        {"Label": "Total: - ayat", "FontName": "Segoe UI", "FontHeight": 8.5, "TextColor": COLOR_MUTED},
+    )
+    y += 22
+
+    _add_control(
+        container, smgr, ctx,
+        "com.sun.star.awt.UnoControlFixedLineModel", "line1",
+        pad, y, W, 4, {},
+    )
+    y += 12
+
+    _add_control(
+        container, smgr, ctx,
+        "com.sun.star.awt.UnoControlFixedTextModel", "lblAwal",
+        pad, y, half, 24,
+        {"Label": "Ayat Awal:", "FontName": "Segoe UI", "FontHeight": 9.0, "TextColor": COLOR_TEXT},
+    )
+    _add_control(
+        container, smgr, ctx,
+        "com.sun.star.awt.UnoControlFixedTextModel", "lblAkhir",
+        pad + half + 12, y, half, 24,
+        {"Label": "Ayat Akhir:", "FontName": "Segoe UI", "FontHeight": 9.0, "TextColor": COLOR_TEXT},
+    )
+    y += 24
+    _add_control(
+        container, smgr, ctx,
+        "com.sun.star.awt.UnoControlEditModel", "tfAwal",
+        pad, y, half, 24,
+        {"Text": "1", "FontName": "Segoe UI", "FontHeight": 9.5},
+    )
+    _add_control(
+        container, smgr, ctx,
+        "com.sun.star.awt.UnoControlEditModel", "tfAkhir",
+        pad + half + 12, y, half, 24,
+        {"Text": "1", "FontName": "Segoe UI", "FontHeight": 9.5},
+    )
+    y += 34
+
+    _add_control(
+        container, smgr, ctx,
+        "com.sun.star.awt.UnoControlFixedTextModel", "lblFontSize",
+        pad, y, W, 24,
+        {"Label": "Ukuran Font:", "FontName": "Segoe UI", "FontHeight": 9.0, "TextColor": COLOR_TEXT},
+    )
+    y += 24
+    _add_control(
+        container, smgr, ctx,
+        "com.sun.star.awt.UnoControlEditModel", "tfFontSize",
+        pad, y, 76, 24,
+        {"Text": "18", "FontName": "Segoe UI", "FontHeight": 9.5},
+    )
+    _add_control(
+        container, smgr, ctx,
+        "com.sun.star.awt.UnoControlFixedTextModel", "lblPt",
+        pad + 86, y + 3, 120, 24,
+        {"Label": "pt (6 - 72)", "FontName": "Segoe UI", "FontHeight": 9.0, "TextColor": COLOR_MUTED},
+    )
+    y += 32
+
+    _add_control(
+        container, smgr, ctx,
+        "com.sun.star.awt.UnoControlFixedLineModel", "line2",
+        pad, y, W, 4, {},
+    )
+    y += 12
+
+    _add_control(
+        container, smgr, ctx,
+        "com.sun.star.awt.UnoControlCheckBoxModel", "chkBrackets",
+        pad, y, W, 20,
+        {"Label": "Gunakan kurung ornamen ayat", "State": 1, "FontName": "Segoe UI", "FontHeight": 9.0},
+    )
+    y += 24
+    _add_control(
+        container, smgr, ctx,
+        "com.sun.star.awt.UnoControlCheckBoxModel", "chkSurahName",
+        pad, y, W, 20,
+        {"Label": "Sertakan nama surah Arab", "State": 1, "FontName": "Segoe UI", "FontHeight": 9.0},
+    )
+    y += 34
+    _add_control(
+        container, smgr, ctx,
+        "com.sun.star.awt.UnoControlCheckBoxModel", "chkVerseNum",
+        pad, y, W, 20,
+        {"Label": "Sertakan nomor ayat", "State": 1, "FontName": "Segoe UI", "FontHeight": 9.0},
+    )
+    y += 22
+    _add_control(
+        container, smgr, ctx,
+        "com.sun.star.awt.UnoControlCheckBoxModel", "chkPerBaris",
+        pad, y, W, 20,
+        {"Label": "Tampilkan per baris", "State": 0, "FontName": "Segoe UI", "FontHeight": 9.0},
+    )
+    y += 30
+
+    _add_control(
+        container, smgr, ctx,
+        "com.sun.star.awt.UnoControlButtonModel", "btnInsert",
+        pad, y, W, 34,
+        {
+            "Label": "Sisipkan Ayat",
+            "BackgroundColor": COLOR_PRIMARY,
+            "TextColor": COLOR_PRIMARY_TEXT,
+            "FontName": "Segoe UI",
+            "FontHeight": 10.0,
+            "FontWeight": 150.0,
+        },
+    )
+
+
+def attach_listeners(container, ctrl):
+    tf_search = container.getControl("tfSearch")
+    if tf_search:
+        tf_search.addTextListener(SearchTextListener(ctrl))
+    cb_surah = container.getControl("cbSurah")
+    if cb_surah:
+        cb_surah.addItemListener(SurahItemListener(ctrl))
+    btn = container.getControl("btnInsert")
+    if btn:
+        btn.addActionListener(InsertActionListener(ctrl))
+
+
+# ---------------------------------------------------------
+# KELAS SIDEBAR PANEL & FACTORY
+# ---------------------------------------------------------
+class QuranLibrePanel(unohelper.Base, XUIElement, XToolPanel, XSidebarPanel, XComponent):
+    def __init__(self, ctx, parent_window, resource_url):
+        self.ctx = ctx
+        self.resource_url = resource_url
+        smgr = ctx.ServiceManager
+
+        self.container = smgr.createInstanceWithContext(
+            "com.sun.star.awt.UnoControlContainer", ctx
+        )
+        cmodel = smgr.createInstanceWithContext(
+            "com.sun.star.awt.UnoControlContainerModel", ctx
+        )
+        cmodel.setPropertyValue("BackgroundColor", COLOR_BG)
+        self.container.setModel(cmodel)
+
+        toolkit = smgr.createInstanceWithContext("com.sun.star.awt.Toolkit", ctx)
+        self.container.createPeer(toolkit, parent_window)
+        self.container.setVisible(True)
+
+        ps = parent_window.getPosSize()
+        init_w = max(260, ps.Width)
+        init_h = max(400, ps.Height)
+        self.container.setPosSize(0, 0, init_w, init_h, 15)
+        log_error(f"Panel __init__: parent={ps.Width}x{ps.Height} init={init_w}x{init_h} peer={self.container.getPeer() is not None}")
+
+        build_controls_into_container(self.container, ctx)
+        self.ctrl = QuranLibreController(ctx, self.container)
+        attach_listeners(self.container, self.ctrl)
+
+        self.resize_listener = ResizeListener(self.container)
         self.container.addWindowListener(self.resize_listener)
-        relayout_controls(self.container, self.container.getPosSize().Width)
-
-    # XUIElement
-    def getFrame(self):
-        return self.frame
-
-    def getResourceURL(self):
-        return PANEL_URL
-
-    def getType(self):
-        return TOOLPANEL
+        try:
+            parent_window.addWindowListener(self.resize_listener)
+        except Exception:
+            pass
+        relayout_controls(self.container, init_w)
 
     def getRealInterface(self):
         return self
 
-    # XToolPanel
-    def getWindow(self):
-        if self.container:
-            peer = self.container.getPeer()
-            return peer if peer else self.container
+    @property
+    def Frame(self):
         return None
+
+    @property
+    def ResourceURL(self):
+        return self.resource_url
+
+    @property
+    def Type(self):
+        return uno.getConstantByName("com.sun.star.ui.UIElementType.TOOLPANEL")
 
     def createAccessible(self, parent):
-        if self.container:
-            return self.container.getAccessibleContext()
         return None
 
-    # XSidebarPanel
+    @property
+    def Window(self):
+        return self.container.getPeer()
+
     def getHeightForWidth(self, width):
-        return LayoutSize(420, 420, 420)
+        try:
+            w = max(220, int(width))
+            self.container.setPosSize(0, 0, w, 550, 15)
+            self.container.setVisible(True)
+            relayout_controls(self.container, w)
+        except Exception:
+            log_error(traceback.format_exc())
+        return LayoutSize(550, 550, 550)
 
     def getMinimalWidth(self):
         return 220
 
-    # XComponent
     def dispose(self):
-        if self.container:
-            self.container.dispose()
+        try:
+            if self.container:
+                self.container.dispose()
+        except Exception:
+            pass
 
     def addEventListener(self, listener):
         pass
@@ -840,54 +809,117 @@ class QuranLibrePanel(unohelper.Base, XUIElement, XToolPanel, XSidebarPanel, XCo
         pass
 
 
-class QuranLibreSidebarFactory(unohelper.Base, XUIElementFactory):
+class QuranLibrePanelFactory(unohelper.Base, XUIElementFactory, XServiceInfo):
+    IMPLEMENTATION_NAME = "com.quranlibre.SidebarFactory"
+    SERVICE_NAMES = ("com.sun.star.ui.UIElementFactory",)
+
     def __init__(self, ctx):
         self.ctx = ctx
 
     def createUIElement(self, resource_url, args):
-        if resource_url != PANEL_URL:
-            return None
-        frame = None
-        parent_window = None
-        for prop in args:
-            if prop.Name == "Frame":
-                frame = prop.Value
-            elif prop.Name == "ParentWindow":
-                parent_window = prop.Value
-        return QuranLibrePanel(self.ctx, frame, parent_window)
-
-
-class QuranLibreJob(unohelper.Base, XJobExecutor):
-    def __init__(self, ctx):
-        self.ctx = ctx
-
-    def trigger(self, args):
         try:
-            desktop = self.ctx.ServiceManager.createInstanceWithContext(
-                "com.sun.star.frame.Desktop", self.ctx
-            )
-            frame = desktop.getCurrentFrame()
-            controller = frame.getController() if frame else None
-            if controller and hasattr(controller, "getSidebar"):
-                sidebar = controller.getSidebar()
-                if sidebar:
-                    sidebar.setVisible(True)
-                    sidebar.showDecks(True)
-                    decks = sidebar.getDecks()
-                    if decks.hasByName("QuranLibreDeck"):
-                        decks.getByName("QuranLibreDeck").activate(True)
+            log_error(f"createUIElement: {resource_url} | args={[a.Name for a in args]}")
+            if resource_url == "private:resource/toolpanel/QuranLibre/MainPanel":
+                parent = None
+                for p in args:
+                    if p.Name == "ParentWindow":
+                        parent = p.Value
+                        break
+                if parent:
+                    return QuranLibrePanel(self.ctx, parent, resource_url)
         except Exception:
             log_error(traceback.format_exc())
+        return None
+
+    def getImplementationName(self):
+        return self.IMPLEMENTATION_NAME
+
+    def supportsService(self, name):
+        return name in self.SERVICE_NAMES
+
+    def getSupportedServiceNames(self):
+        return self.SERVICE_NAMES
+
+
+# ---------------------------------------------------------
+# DISPATCHER MENU BAR (MEMBUKA SIDEBAR)
+# ---------------------------------------------------------
+class QuranLibreDispatch(unohelper.Base, XDispatch):
+    def __init__(self, ctx, frame):
+        self.ctx = ctx
+        self.frame = frame
+
+    def dispatch(self, url, args):
+        try:
+            smgr = self.ctx.ServiceManager
+            dispatcher = smgr.createInstanceWithContext(
+                "com.sun.star.frame.DispatchHelper", self.ctx
+            )
+            dispatcher.executeDispatch(
+                self.frame,
+                ".uno:Sidebar",
+                "",
+                0,
+                (create_prop("Visible", True),),
+            )
+            dispatcher.executeDispatch(
+                self.frame,
+                ".uno:SidebarDeck.QuranLibreDeck",
+                "",
+                0,
+                (),
+            )
+        except Exception:
+            log_error(traceback.format_exc())
+
+    def addStatusListener(self, control, url):
+        pass
+
+    def removeStatusListener(self, control, url):
+        pass
+
+
+class QuranLibreProtocolHandler(unohelper.Base, XDispatchProvider, XServiceInfo):
+    IMPLEMENTATION_NAME = "com.quranlibre.extension.ProtocolHandler"
+    SERVICE_NAMES = ("com.sun.star.frame.ProtocolHandler",)
+
+    def __init__(self, ctx):
+        self.ctx = ctx
+        self.frame = None
+
+    def initialize(self, args):
+        if args:
+            self.frame = args[0]
+
+    def queryDispatch(self, url, target, flags):
+        if url.Protocol == "com.quranlibre.extension:":
+            return QuranLibreDispatch(self.ctx, self.frame)
+        return None
+
+    def queryDispatches(self, requests):
+        return tuple(
+            self.queryDispatch(r.FeatureURL, r.FrameName, r.SearchFlags)
+            for r in requests
+        )
+
+    def getImplementationName(self):
+        return self.IMPLEMENTATION_NAME
+
+    def supportsService(self, name):
+        return name in self.SERVICE_NAMES
+
+    def getSupportedServiceNames(self):
+        return self.SERVICE_NAMES
 
 
 g_ImplementationHelper = unohelper.ImplementationHelper()
 g_ImplementationHelper.addImplementation(
-    QuranLibreSidebarFactory,
-    "com.quranlibre.SidebarFactory",
-    ("com.sun.star.ui.UIElementFactory",),
+    QuranLibrePanelFactory,
+    QuranLibrePanelFactory.IMPLEMENTATION_NAME,
+    QuranLibrePanelFactory.SERVICE_NAMES,
 )
 g_ImplementationHelper.addImplementation(
-    QuranLibreJob,
-    "com.quranlibre.QuranDialog",
-    ("com.sun.star.task.Job",),
+    QuranLibreProtocolHandler,
+    QuranLibreProtocolHandler.IMPLEMENTATION_NAME,
+    QuranLibreProtocolHandler.SERVICE_NAMES,
 )
