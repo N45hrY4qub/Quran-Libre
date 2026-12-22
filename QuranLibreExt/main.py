@@ -17,6 +17,7 @@ from com.sun.star.awt import (
     XActionListener,
     XTextListener,
     XItemListener,
+    XWindowListener,
     Point,
     Size,
 )
@@ -677,6 +678,76 @@ def build_controls_into_container(ctx, container, quran_data, surah_keys):
     container.addControl("btnInsert", c)
     c.setPosSize(X, y, W, 38, 15)
 
+def relayout_controls(container, width):
+    """Sesuaikan lebar dan posisi semua kontrol secara otomatis saat panel di-resize."""
+    try:
+        if not container or width <= 0:
+            return
+        pad = 12
+        # Minimal lebar isi 180px agar kontrol tidak bertumpuk saat panel terlalu sempit
+        W = max(180, int(width) - (pad * 2))
+        gap = 12
+        half = max(80, (W - gap) // 2)
+
+        def _resize(name, x, w):
+            ctrl = container.getControl(name)
+            if ctrl:
+                pos = ctrl.getPosSize()
+                ctrl.setPosSize(x, pos.Y, w, pos.Height, 15)
+
+        # Kontrol satu kolom penuh
+        for name in (
+            "lblHeader",
+            "lblSearch",
+            "tfSearch",
+            "lblSurah",
+            "cbSurah",
+            "lblInfo",
+            "line1",
+            "lblFontSize",
+            "line2",
+            "chkBrackets",
+            "chkSurahName",
+            "btnInsert",
+        ):
+            _resize(name, pad, W)
+
+        # Kontrol dua kolom (Ayat Awal & Ayat Akhir)
+        _resize("lblAwal", pad, half)
+        _resize("tfAwal", pad, half)
+        _resize("lblAkhir", pad + half + gap, half)
+        _resize("tfAkhir", pad + half + gap, half)
+
+        # Baris Ukuran Font (kotak angka + teks pt)
+        font_box_w = min(84, max(60, W // 3))
+        _resize("tfFontSize", pad, font_box_w)
+        _resize("lblPt", pad + font_box_w + 10, max(60, W - font_box_w - 10))
+    except Exception:
+        log_error(traceback.format_exc())
+
+
+class ResizeListener(unohelper.Base, XWindowListener):
+    def __init__(self, container):
+        self.container = container
+
+    def windowResized(self, event):
+        relayout_controls(self.container, event.Width)
+
+    def windowMoved(self, event):
+        pass
+
+    def windowShown(self, event):
+        try:
+            ps = self.container.getPosSize()
+            relayout_controls(self.container, ps.Width)
+        except Exception:
+            pass
+
+    def windowHidden(self, event):
+        pass
+
+    def disposing(self, event):
+        pass
 
 def attach_listeners(container, ctrl):
     container.getControl("tfSearch").addTextListener(SearchListener(ctrl))
@@ -720,6 +791,10 @@ class QuranLibrePanel(unohelper.Base, XUIElement, XToolPanel, XSidebarPanel, XCo
             attach_listeners(self.container, self.ctrl)
         except Exception:
             log_error(traceback.format_exc())
+	
+	self.resize_listener = ResizeListener(self.container)
+        self.container.addWindowListener(self.resize_listener)
+        relayout_controls(self.container, self.container.getPosSize().Width)
 
     # XUIElement
     def getFrame(self):
