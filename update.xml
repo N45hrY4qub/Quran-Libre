@@ -2,11 +2,11 @@
 <description xmlns="http://openoffice.org/extensions/description/2006"
              xmlns:xlink="http://www.w3.org/1999/xlink">
   <identifier value="com.quranlibre.extension"/>
-  <version value="1.1.1"/>
-  <update-download>
-    <src xlink:href="https://github.com/N45hrY4qub/Quran-Libre/releases/latest/download/QuranLibre.oxt"/>
-  </update-download>
-  <release-notes>
-    <src xlink:href="https://github.com/N45hrY4qub/Quran-Libre/releases/latest" lang="en"/>
-  </release-notes>
+  <version value="1.2.0"/>
+  <display-name>
+    <name lang="en">Quran Libre (Mushaf Madinah)</name>
+  </display-name>
+  <update-information>
+    <src xlink:href="https://raw.githubusercontent.com/N45hrY4qub/Quran-Libre/main/update.xml"/>
+  </update-information>
 </description>
