@@ -58,3 +58,16 @@ Quran-Libre/
 
 Lisensi & Kontribusi
 Proyek ini dikembangkan untuk memudahkan penulisan dan penyisipan ayat suci Al-Qur'an di LibreOffice. Masukan, laporan kendala, maupun saran fitur baru sangat diterima melalui halaman Issues.
+
+## Sumber Data
+
+- **Teks Ayat Al-Qur'an (Mushaf Madinah):** Menggunakan standar rasm Utsmani dengan font **`KFGQPC HAFS Uthmanic Script`** / **`Traditional Arabic`**.
+- **Terjemahan Bahasa Indonesia:** Bersumber dari dataset **`indonesian_affairs.json`** (Terjemahan Kementerian Agama Republik Indonesia / Kemenag RI).
+- **Teks Ayat Al-Qur'an (Mushaf Madinah):** diambil dari **`https://github.com/risan/quran-json`**.
+
+## Pengembangan & Teknologi
+
+Ekstensi **Quran Libre** ini dikembangkan dengan bantuan **AI (Gemini)** untuk:
+- Perancangan dan implementasi skrip Python berbasis LibreOffice UNO API (`Writer`, `Calc`, dan `Impress`).
+- Penanganan arah penulisan teks campuran (**RTL** untuk Arab dan **LTR** untuk terjemahan) menggunakan pemisahan `PARAGRAPH_BREAK` serta pengaman Unicode LRM (`\u200e`).
+- Perapian antarmuka *sidebar*, pengemasan arsip `.oxt`, serta konfigurasi mekanisme *auto-update* (`update.xml`) melalui GitHub Releases.
