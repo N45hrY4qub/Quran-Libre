@@ -172,6 +172,36 @@ def relayout_controls(container, width):
 # ---------------------------------------------------------
 # LISTENER KONTROL UI
 # ---------------------------------------------------------
+
+_TRANS_ID_CACHE = None
+
+def _load_translation_id():
+    global _TRANS_ID_CACHE
+    if _TRANS_ID_CACHE is not None:
+        return _TRANS_ID_CACHE
+    _TRANS_ID_CACHE = {}
+    try:
+        base_dir = os.path.dirname(os.path.abspath(__file__))
+        tpath = os.path.join(base_dir, "indonesian_affairs.json")
+        if os.path.exists(tpath):
+            with open(tpath, "r", encoding="utf-8") as tf:
+                raw = json.load(tf)
+            for s_key, items in raw.items():
+                s_map = {}
+                for it in items:
+                    v = it.get("verse")
+                    t = it.get("text", "")
+                    if v is not None:
+                        s_map[int(v)] = t
+                _TRANS_ID_CACHE[str(s_key)] = s_map
+    except Exception:
+        pass
+    return _TRANS_ID_CACHE
+
+def _get_translation_id(surah_num, verse_num):
+    data = _load_translation_id()
+    return data.get(str(surah_num), {}).get(int(verse_num), "")
+
 class ResizeListener(unohelper.Base, XWindowListener):
     def __init__(self, container):
         self.container = container
@@ -357,6 +387,8 @@ class QuranLibreController:
             use_surah_name = self.container.getControl("chkSurahName").getState() == 1
             use_verse_num = True
             per_baris = False
+            use_trans = False
+            trans_per_ayat = True
             try:
                 _c_vn = self.container.getControl("chkVerseNum")
                 if _c_vn:
@@ -364,14 +396,29 @@ class QuranLibreController:
                 _c_pb = self.container.getControl("chkPerBaris")
                 if _c_pb:
                     per_baris = (_c_pb.getModel().State == 1)
+                _c_tr = self.container.getControl("chkTranslation")
+                if _c_tr:
+                    use_trans = (_c_tr.getModel().State == 1)
+                _c_opt_after = self.container.getControl("optTransAfterAll")
+                if _c_opt_after and _c_opt_after.getModel().State == 1:
+                    trans_per_ayat = False
             except Exception:
                 pass
 
+            surah_num_for_trans = get_surah_field(
+                self.selected_surah, ["id", "number", "nomor", "surah"], 1
+            )
+
             parts = []
+            trans_parts = []
             for i in range(awal - 1, akhir):
                 txt = get_verse_text(verses[i]).strip()
                 num_ar = to_arabic_digits(i + 1)
                 parts.append(f"{txt} {num_ar}" if use_verse_num else f"{txt}")
+                if use_trans:
+                    t_txt = _get_translation_id(surah_num_for_trans, i + 1).strip()
+                    if t_txt:
+                        trans_parts.append(f"({i + 1}) {t_txt}" if use_verse_num else t_txt)
 
             verses_body = "\n".join(parts) if per_baris else " ".join(parts)
             ref = ""
@@ -412,6 +459,8 @@ class QuranLibreController:
                 def _insert_seg(seg_text, font_complex):
                     if not seg_text:
                         return
+                    cursor.setPropertyValue("ParaAdjust", uno.Enum("com.sun.star.style.ParagraphAdjust", "RIGHT"))
+                    cursor.setPropertyValue("WritingMode", uno.getConstantByName("com.sun.star.text.WritingMode2.RL_TB"))
                     cursor.setPropertyValue("CharFontNameComplex", font_complex)
                     cursor.setPropertyValue("CharFontName", "Traditional Arabic")
                     cursor.setPropertyValue("CharHeightComplex", font_size)
@@ -419,21 +468,61 @@ class QuranLibreController:
                     text.insertString(cursor, seg_text, False)
                     cursor.collapseToEnd()
 
-                if per_baris and use_brackets:
+                def _insert_para_break():
+                    text.insertControlCharacter(
+                        cursor,
+                        uno.getConstantByName("com.sun.star.text.ControlCharacter.PARAGRAPH_BREAK"),
+                        False,
+                    )
+                    cursor.collapseToEnd()
+
+                def _insert_trans_seg(seg_text):
+                    if not seg_text:
+                        return
+                    t_size = max(10, int(round(font_size * 0.65)))
+                    clean = seg_text.lstrip("\n")
+                    _insert_para_break()
+                    cursor.setPropertyValue("ParaAdjust", uno.Enum("com.sun.star.style.ParagraphAdjust", "LEFT"))
+                    cursor.setPropertyValue("WritingMode", uno.getConstantByName("com.sun.star.text.WritingMode2.LR_TB"))
+                    cursor.setPropertyValue("CharFontName", "Liberation Serif")
+                    cursor.setPropertyValue("CharFontNameComplex", "Liberation Serif")
+                    cursor.setPropertyValue("CharHeight", t_size)
+                    cursor.setPropertyValue("CharHeightComplex", t_size)
+                    text.insertString(cursor, clean, False)
+                    cursor.collapseToEnd()
+
+                if use_trans and trans_per_ayat and trans_parts:
                     for idx, p_txt in enumerate(parts):
                         if idx > 0:
-                            _insert_seg("\n", "Traditional Arabic")
-                        _insert_seg("\ufd3f ", "Traditional Arabic")
+                            _insert_para_break()
+                        if use_brackets:
+                            _insert_seg("\ufd3f ", "Traditional Arabic")
                         _insert_seg(p_txt, "KFGQPC HAFS Uthmanic Script")
-                        _insert_seg(" \ufd3e", "Traditional Arabic")
+                        if use_brackets:
+                            _insert_seg(" \ufd3e", "Traditional Arabic")
+                        if idx < len(trans_parts):
+                            _insert_trans_seg("\n" + trans_parts[idx])
+                    if ref:
+                        _insert_para_break()
+                        _insert_seg(ref.strip(), "Traditional Arabic")
                 else:
-                    if use_brackets:
-                        _insert_seg("\ufd3f ", "Traditional Arabic")
-                    _insert_seg(verses_body, "KFGQPC HAFS Uthmanic Script")
-                    if use_brackets:
-                        _insert_seg(" \ufd3e", "Traditional Arabic")
-                if ref:
-                    _insert_seg(ref, "Traditional Arabic")
+                    if per_baris and use_brackets:
+                        for idx, p_txt in enumerate(parts):
+                            if idx > 0:
+                                _insert_seg("\n", "Traditional Arabic")
+                            _insert_seg("\ufd3f ", "Traditional Arabic")
+                            _insert_seg(p_txt, "KFGQPC HAFS Uthmanic Script")
+                            _insert_seg(" \ufd3e", "Traditional Arabic")
+                    else:
+                        if use_brackets:
+                            _insert_seg("\ufd3f ", "Traditional Arabic")
+                        _insert_seg(verses_body, "KFGQPC HAFS Uthmanic Script")
+                        if use_brackets:
+                            _insert_seg(" \ufd3e", "Traditional Arabic")
+                    if ref:
+                        _insert_seg(ref, "Traditional Arabic")
+                    if use_trans and trans_parts:
+                        _insert_trans_seg("\n" + "\n".join(trans_parts))
 
             elif doc.supportsService("com.sun.star.sheet.SpreadsheetDocument"):
                 sel = doc.getCurrentSelection()
@@ -457,21 +546,48 @@ class QuranLibreController:
                         text.insertString(cursor, seg_text, False)
                         cursor.collapseToEnd()
 
-                    if per_baris and use_brackets:
+                    def _insert_trans_calc(seg_text):
+                        if not seg_text:
+                            return
+                        t_size = max(10, int(round(font_size * 0.65)))
+                        cursor.setPropertyValue("CharFontName", "Liberation Serif")
+                        cursor.setPropertyValue("CharFontNameComplex", "Liberation Serif")
+                        cursor.setPropertyValue("CharHeight", t_size)
+                        cursor.setPropertyValue("CharHeightComplex", t_size)
+                        text.insertString(cursor, seg_text, False)
+                        cursor.collapseToEnd()
+
+                    if use_trans and trans_per_ayat and trans_parts:
                         for idx, p_txt in enumerate(parts):
                             if idx > 0:
                                 _insert_calc("\n", "Traditional Arabic")
-                            _insert_calc("\ufd3f ", "Traditional Arabic")
+                            if use_brackets:
+                                _insert_calc("\ufd3f ", "Traditional Arabic")
                             _insert_calc(p_txt, "KFGQPC HAFS Uthmanic Script")
-                            _insert_calc(" \ufd3e", "Traditional Arabic")
+                            if use_brackets:
+                                _insert_calc(" \ufd3e", "Traditional Arabic")
+                            if idx < len(trans_parts):
+                                _insert_trans_calc("\n" + trans_parts[idx])
+                        if ref:
+                            _insert_calc("\n" + ref.strip(), "Traditional Arabic")
                     else:
-                        if use_brackets:
-                            _insert_calc("\ufd3f ", "Traditional Arabic")
-                        _insert_calc(verses_body, "KFGQPC HAFS Uthmanic Script")
-                        if use_brackets:
-                            _insert_calc(" \ufd3e", "Traditional Arabic")
-                    if ref:
-                        _insert_calc(ref, "Traditional Arabic")
+                        if per_baris and use_brackets:
+                            for idx, p_txt in enumerate(parts):
+                                if idx > 0:
+                                    _insert_calc("\n", "Traditional Arabic")
+                                _insert_calc("\ufd3f ", "Traditional Arabic")
+                                _insert_calc(p_txt, "KFGQPC HAFS Uthmanic Script")
+                                _insert_calc(" \ufd3e", "Traditional Arabic")
+                        else:
+                            if use_brackets:
+                                _insert_calc("\ufd3f ", "Traditional Arabic")
+                            _insert_calc(verses_body, "KFGQPC HAFS Uthmanic Script")
+                            if use_brackets:
+                                _insert_calc(" \ufd3e", "Traditional Arabic")
+                        if ref:
+                            _insert_calc(ref, "Traditional Arabic")
+                        if use_trans and trans_parts:
+                            _insert_trans_calc("\n" + "\n".join(trans_parts))
 
             elif doc.supportsService("com.sun.star.presentation.PresentationDocument"):
                 page = doc.getCurrentController().getCurrentPage()
@@ -493,6 +609,8 @@ class QuranLibreController:
                 def _insert_imp(seg_text, font_complex):
                     if not seg_text:
                         return
+                    cursor.setPropertyValue("ParaAdjust", uno.Enum("com.sun.star.style.ParagraphAdjust", "RIGHT"))
+                    cursor.setPropertyValue("WritingMode", uno.getConstantByName("com.sun.star.text.WritingMode2.RL_TB"))
                     cursor.setPropertyValue("CharFontNameComplex", font_complex)
                     cursor.setPropertyValue("CharFontName", "Traditional Arabic")
                     cursor.setPropertyValue("CharHeightComplex", font_size)
@@ -500,21 +618,63 @@ class QuranLibreController:
                     text.insertString(cursor, seg_text, False)
                     cursor.collapseToEnd()
 
-                if per_baris and use_brackets:
+                def _insert_imp_para_break():
+                    text.insertControlCharacter(
+                        cursor,
+                        uno.getConstantByName("com.sun.star.text.ControlCharacter.PARAGRAPH_BREAK"),
+                        False,
+                    )
+                    cursor.collapseToEnd()
+
+                def _insert_trans_imp(seg_text):
+                    if not seg_text:
+                        return
+                    t_size = max(10, int(round(font_size * 0.65)))
+                    clean = seg_text.lstrip("\n")
+                    if clean and not clean.startswith("\u200e"):
+                        clean = "\u200e" + clean
+                    _insert_imp_para_break()
+                    cursor.setPropertyValue("ParaAdjust", uno.Enum("com.sun.star.style.ParagraphAdjust", "LEFT"))
+                    cursor.setPropertyValue("WritingMode", uno.getConstantByName("com.sun.star.text.WritingMode2.LR_TB"))
+                    cursor.setPropertyValue("CharFontName", "Liberation Serif")
+                    cursor.setPropertyValue("CharFontNameComplex", "Liberation Serif")
+                    cursor.setPropertyValue("CharHeight", t_size)
+                    cursor.setPropertyValue("CharHeightComplex", t_size)
+                    text.insertString(cursor, clean, False)
+                    cursor.collapseToEnd()
+
+                if use_trans and trans_per_ayat and trans_parts:
                     for idx, p_txt in enumerate(parts):
                         if idx > 0:
-                            _insert_imp("\n", "Traditional Arabic")
-                        _insert_imp("\ufd3f ", "Traditional Arabic")
+                            _insert_imp_para_break()
+                        if use_brackets:
+                            _insert_imp("\ufd3f ", "Traditional Arabic")
                         _insert_imp(p_txt, "KFGQPC HAFS Uthmanic Script")
-                        _insert_imp(" \ufd3e", "Traditional Arabic")
+                        if use_brackets:
+                            _insert_imp(" \ufd3e", "Traditional Arabic")
+                        if idx < len(trans_parts):
+                            _insert_trans_imp("\n" + trans_parts[idx])
+                    if ref:
+                        _insert_imp_para_break()
+                        _insert_imp(ref.strip(), "Traditional Arabic")
                 else:
-                    if use_brackets:
-                        _insert_imp("\ufd3f ", "Traditional Arabic")
-                    _insert_imp(verses_body, "KFGQPC HAFS Uthmanic Script")
-                    if use_brackets:
-                        _insert_imp(" \ufd3e", "Traditional Arabic")
-                if ref:
-                    _insert_imp(ref, "Traditional Arabic")
+                    if per_baris and use_brackets:
+                        for idx, p_txt in enumerate(parts):
+                            if idx > 0:
+                                _insert_imp_para_break()
+                            _insert_imp("\ufd3f ", "Traditional Arabic")
+                            _insert_imp(p_txt, "KFGQPC HAFS Uthmanic Script")
+                            _insert_imp(" \ufd3e", "Traditional Arabic")
+                    else:
+                        if use_brackets:
+                            _insert_imp("\ufd3f ", "Traditional Arabic")
+                        _insert_imp(verses_body, "KFGQPC HAFS Uthmanic Script")
+                        if use_brackets:
+                            _insert_imp(" \ufd3e", "Traditional Arabic")
+                    if ref:
+                        _insert_imp(ref, "Traditional Arabic")
+                    if use_trans and trans_parts:
+                        _insert_trans_imp("\n" + "\n".join(trans_parts))
 
         except Exception:
             log_error(traceback.format_exc())
@@ -691,7 +851,28 @@ def build_controls_into_container(container, ctx):
         pad, y, W, 20,
         {"Label": "Tampilkan per baris", "State": 0, "FontName": "Segoe UI", "FontHeight": 9.0},
     )
-    y += 30
+    y += 22
+    _add_control(
+        container, smgr, ctx,
+        "com.sun.star.awt.UnoControlCheckBoxModel", "chkTranslation",
+        pad, y, W, 20,
+        {"Label": "Sertakan terjemahan (ID)", "State": 0, "FontName": "Segoe UI", "FontHeight": 9.0},
+    )
+    y += 24
+    _add_control(
+        container, smgr, ctx,
+        "com.sun.star.awt.UnoControlRadioButtonModel", "optTransPerAyat",
+        pad + 14, y, W - 14, 20,
+        {"Label": "Di bawah setiap ayat", "State": 1, "FontName": "Segoe UI", "FontHeight": 8.5},
+    )
+    y += 22
+    _add_control(
+        container, smgr, ctx,
+        "com.sun.star.awt.UnoControlRadioButtonModel", "optTransAfterAll",
+        pad + 14, y, W - 14, 20,
+        {"Label": "Di bawah semua ayat", "State": 0, "FontName": "Segoe UI", "FontHeight": 8.5},
+    )
+    y += 32
 
     _add_control(
         container, smgr, ctx,
