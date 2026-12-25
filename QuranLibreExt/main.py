@@ -662,7 +662,7 @@ class QuranLibreController:
                         if use_trans and trans_parts:
                             _insert_trans_calc("\n" + "\n".join(trans_parts))
 
-            elif doc.supportsService("com.sun.star.presentation.PresentationDocument"):
+            elif doc.supportsService("com.sun.star.presentation.PresentationDocument") or doc.supportsService("com.sun.star.drawing.DrawingDocument"):
                 page = doc.getCurrentController().getCurrentPage()
                 shape = doc.createInstance("com.sun.star.drawing.TextShape")
                 shape.setPosition(Point(2000, 3000))
