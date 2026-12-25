@@ -2,8 +2,8 @@
 <description xmlns="http://openoffice.org/extensions/update/2006"
              xmlns:xlink="http://www.w3.org/1999/xlink">
   <identifier value="com.quranlibre.extension"/>
-  <version value="1.2.1"/>
+  <version value="1.2.2"/>
   <update-download>
-    <src xlink:href="https://github.com/N45hrY4qub/Quran-Libre/releases/download/v1.2.1/QuranLibre.oxt"/>
+    <src xlink:href="https://github.com/N45hrY4qub/Quran-Libre/releases/download/v1.2.2/QuranLibre.oxt"/>
   </update-download>
 </description>
