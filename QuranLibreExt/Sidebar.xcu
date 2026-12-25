@@ -20,6 +20,8 @@
           <value oor:separator=";">
             Writer, any, visible ;
             Calc, any, visible ;
+            Impress, any, visible ;
+            Draw, any, visible ;
             DrawImpress, any, visible ;
           </value>
         </prop>
@@ -47,6 +49,8 @@
           <value oor:separator=";">
             Writer, any, visible ;
             Calc, any, visible ;
+            Impress, any, visible ;
+            Draw, any, visible ;
             DrawImpress, any, visible ;
           </value>
         </prop>
