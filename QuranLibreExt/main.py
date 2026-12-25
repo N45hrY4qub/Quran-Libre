@@ -1,4 +1,7 @@
 import os
+import urllib.request
+import threading
+import os
 import json
 import traceback
 import uno
@@ -257,6 +260,22 @@ class SurahItemListener(unohelper.Base, XItemListener):
     def disposing(self, event):
         pass
 
+
+
+class DownloadFontsActionListener(unohelper.Base, XActionListener):
+    def __init__(self, controller):
+        self.controller = controller
+
+    def actionPerformed(self, event):
+        try:
+            btn = event.Source
+            t = threading.Thread(target=_on_download_fonts, args=(btn,), daemon=True)
+            t.start()
+        except Exception:
+            pass
+
+    def disposing(self, source):
+        pass
 
 class InsertActionListener(unohelper.Base, XActionListener):
     def __init__(self, ctrl):
@@ -945,6 +964,20 @@ def build_controls_into_container(container, ctx):
             "FontWeight": 150.0,
         },
     )
+    y += 42
+    _add_control(
+        container, smgr, ctx,
+        "com.sun.star.awt.UnoControlButtonModel", "btnDownloadFonts",
+        pad, y, W, 28,
+        {
+            "Label": "Unduh Font Arab (3)",
+            "BackgroundColor": 0xE2E8F0,
+            "TextColor": 0x0F172A,
+            "FontName": "Segoe UI",
+            "FontHeight": 9.0,
+            "FontWeight": 100.0,
+        },
+    )
 
 
 def attach_listeners(container, ctrl):
@@ -955,6 +988,9 @@ def attach_listeners(container, ctrl):
     btn = container.getControl("btnInsert")
     if btn:
         btn.addActionListener(InsertActionListener(ctrl))
+    btn_dl = container.getControl("btnDownloadFonts")
+    if btn_dl:
+        btn_dl.addActionListener(DownloadFontsActionListener(ctrl))
 
 
 # ---------------------------------------------------------
@@ -1160,3 +1196,42 @@ g_ImplementationHelper.addImplementation(
     QuranLibreProtocolHandler.IMPLEMENTATION_NAME,
     QuranLibreProtocolHandler.SERVICE_NAMES,
 )
+
+def _on_download_fonts(btn=None):
+    import time
+    fonts = [
+        ("KFGQPC HAFS Uthmanic Script.ttf", "https://raw.githubusercontent.com/N45hrY4qub/Quran-Libre/main/fonts/KFGQPC%20HAFS%20Uthmanic%20Script.ttf"),
+        ("Traditional Arabic.ttf", "https://raw.githubusercontent.com/N45hrY4qub/Quran-Libre/main/fonts/Traditional%20Arabic.ttf"),
+        ("Traditional Arabic Bold.ttf", "https://raw.githubusercontent.com/N45hrY4qub/Quran-Libre/main/fonts/Traditional%20Arabic%20Bold.ttf"),
+    ]
+    total = len(fonts)
+    dl_dir = os.path.join(os.path.expanduser("~"), "Downloads", "QuranLibre-Fonts")
+    os.makedirs(dl_dir, exist_ok=True)
+
+    def _set_btn(label, enabled=True):
+        if btn is not None:
+            try:
+                model = btn.getModel()
+                model.Label = label
+                btn.setEnable(enabled)
+            except Exception:
+                pass
+
+    try:
+        _set_btn(f"Mengunduh 0/{total}...", False)
+        for i, (fname, url) in enumerate(fonts, start=1):
+            dest = os.path.join(dl_dir, fname)
+            if not os.path.exists(dest):
+                urllib.request.urlretrieve(url, dest)
+            _set_btn(f"Mengunduh {i}/{total}...", False)
+
+        try:
+            os.startfile(dl_dir)
+        except Exception:
+            pass
+
+        _set_btn("Selesai! (Folder Dibuka)", True)
+        time.sleep(3)
+        _set_btn(f"Unduh Font Arab ({total})", True)
+    except Exception:
+        _set_btn("Gagal! Coba Lagi", True)
