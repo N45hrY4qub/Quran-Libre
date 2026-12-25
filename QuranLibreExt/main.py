@@ -333,6 +333,22 @@ class QuranLibreController:
         q = raw_text.strip().lower()
         model = cb.getModel()
 
+        def _match_rank(s, query):
+            lbl = self._label_with_num(s).lower()
+            # Ambil bagian nama latin saja dari label: "114. An-Nas - الناس" -> "an-nas"
+            try:
+                num_part, rest = lbl.split(". ", 1)
+                latin_part = rest.split(" - ")[0].strip()
+            except ValueError:
+                num_part, latin_part = "", lbl
+            if lbl == query or num_part == query or latin_part == query:
+                return 0  # Prioritas 1: cocok persis (mis. "An-Nas" -> 114. An-Nas)
+            if latin_part.startswith(query):
+                return 1  # Prioritas 2: awalan nama surah
+            if query in lbl:
+                return 2  # Prioritas 3: mengandung kata kunci
+            return 99
+
         # Jika teks sama persis dengan salah satu label surah, langsung pilih surah itu
         for s in self.surahs:
             if self._label_with_num(s).lower() == q:
@@ -343,9 +359,13 @@ class QuranLibreController:
         if not q:
             self.filtered_surahs = list(self.surahs)
         else:
-            self.filtered_surahs = [
-                s for s in self.surahs if q in self._label_with_num(s).lower()
+            ranked = [
+                (_match_rank(s, q), idx, s)
+                for idx, s in enumerate(self.surahs)
+                if q in self._label_with_num(s).lower()
             ]
+            ranked.sort(key=lambda x: (x[0], x[1]))
+            self.filtered_surahs = [x[2] for x in ranked]
 
         # Perbarui isi dropdown tanpa menimpa teks yang sedang diketik
         self._updating_combo = True
@@ -364,11 +384,25 @@ class QuranLibreController:
         if not cb:
             return
         text_val = cb.getText().strip().lower()
+        # 1. Cocok persis label lengkap
         for s in self.surahs:
             if self._label_with_num(s).lower() == text_val:
                 self.selected_surah = s
                 self.update_surah_info()
                 return
+        # 2. Cocok persis nama latin atau nomor
+        for s in self.surahs:
+            lbl = self._label_with_num(s).lower()
+            try:
+                num_part, rest = lbl.split(". ", 1)
+                latin_part = rest.split(" - ")[0].strip()
+            except ValueError:
+                num_part, latin_part = "", lbl
+            if text_val and (text_val == num_part or text_val == latin_part):
+                self.selected_surah = s
+                self.update_surah_info()
+                return
+        # 3. Fallback substring
         for s in self.filtered_surahs:
             if text_val and text_val in self._label_with_num(s).lower():
                 self.selected_surah = s
