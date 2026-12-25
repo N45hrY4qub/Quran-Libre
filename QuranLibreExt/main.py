@@ -143,8 +143,6 @@ def relayout_controls(container, width):
 
         for name in (
             "lblHeader",
-            "lblSearch",
-            "tfSearch",
             "lblSurah",
             "cbSurah",
             "lblInfo",
@@ -305,38 +303,77 @@ class QuranLibreController:
             return f"{num}. {latin} - {arab}"
         return f"{num}. {latin or arab}"
 
-    def populate_surah_list(self, items):
+    def _label_with_num(self, s):
+        idx = self.surahs.index(s) if s in self.surahs else 0
+        return self._get_surah_label(s, idx)
+
+    def populate_surah_list(self, items, select_first=True):
         cb = self.container.getControl("cbSurah")
         if not cb:
             return
         model = cb.getModel()
-        model.StringItemList = tuple(self._get_surah_label(s, i) for i, s in enumerate(items))
-        if items:
-            cb.selectItemPos(0, True)
+        labels = tuple(self._label_with_num(s) for s in items)
+        model.StringItemList = labels
+        if select_first and items:
+            self._updating_combo = True
+            try:
+                cb.setText(labels[0])
+            finally:
+                self._updating_combo = False
             self.selected_surah = items[0]
             self.update_surah_info()
 
     def filter_surahs(self):
-        tf = self.container.getControl("tfSearch")
-        if not tf:
+        if getattr(self, "_updating_combo", False):
             return
-        q = tf.getText().strip().lower()
+        cb = self.container.getControl("cbSurah")
+        if not cb:
+            return
+        raw_text = cb.getText()
+        q = raw_text.strip().lower()
+        model = cb.getModel()
+
+        # Jika teks sama persis dengan salah satu label surah, langsung pilih surah itu
+        for s in self.surahs:
+            if self._label_with_num(s).lower() == q:
+                self.selected_surah = s
+                self.update_surah_info()
+                return
+
         if not q:
             self.filtered_surahs = list(self.surahs)
         else:
             self.filtered_surahs = [
-                s for s in self.surahs if q in self._get_surah_label(s).lower()
+                s for s in self.surahs if q in self._label_with_num(s).lower()
             ]
-        self.populate_surah_list(self.filtered_surahs)
+
+        # Perbarui isi dropdown tanpa menimpa teks yang sedang diketik
+        self._updating_combo = True
+        try:
+            model.StringItemList = tuple(self._label_with_num(s) for s in self.filtered_surahs)
+            cb.setText(raw_text)
+        finally:
+            self._updating_combo = False
+
+        if self.filtered_surahs:
+            self.selected_surah = self.filtered_surahs[0]
+            self.update_surah_info()
 
     def on_surah_selected(self):
         cb = self.container.getControl("cbSurah")
         if not cb:
             return
-        idx = cb.getSelectedItemPos()
-        if 0 <= idx < len(self.filtered_surahs):
-            self.selected_surah = self.filtered_surahs[idx]
-            self.update_surah_info()
+        text_val = cb.getText().strip().lower()
+        for s in self.surahs:
+            if self._label_with_num(s).lower() == text_val:
+                self.selected_surah = s
+                self.update_surah_info()
+                return
+        for s in self.filtered_surahs:
+            if text_val and text_val in self._label_with_num(s).lower():
+                self.selected_surah = s
+                self.update_surah_info()
+                return
 
     def update_surah_info(self):
         if not self.selected_surah:
@@ -727,31 +764,16 @@ def build_controls_into_container(container, ctx):
 
     _add_control(
         container, smgr, ctx,
-        "com.sun.star.awt.UnoControlFixedTextModel", "lblSearch",
-        pad, y, W, 24,
-        {"Label": "Cari Surah (Nomor / Nama):", "FontName": "Segoe UI", "FontHeight": 9.0, "TextColor": COLOR_TEXT},
-    )
-    y += 24
-    _add_control(
-        container, smgr, ctx,
-        "com.sun.star.awt.UnoControlEditModel", "tfSearch",
-        pad, y, W, 24,
-        {"FontName": "Segoe UI", "FontHeight": 9.5},
-    )
-    y += 32
-
-    _add_control(
-        container, smgr, ctx,
         "com.sun.star.awt.UnoControlFixedTextModel", "lblSurah",
         pad, y, W, 24,
-        {"Label": "Pilih Surah:", "FontName": "Segoe UI", "FontHeight": 9.0, "TextColor": COLOR_TEXT},
+        {"Label": "Pilih / Cari Surah:", "FontName": "Segoe UI", "FontHeight": 9.0, "TextColor": COLOR_TEXT},
     )
     y += 24
     _add_control(
         container, smgr, ctx,
-        "com.sun.star.awt.UnoControlListBoxModel", "cbSurah",
+        "com.sun.star.awt.UnoControlComboBoxModel", "cbSurah",
         pad, y, W, 26,
-        {"Dropdown": True, "FontName": "Segoe UI", "FontHeight": 9.5},
+        {"Dropdown": True, "Autocomplete": True, "FontName": "Segoe UI", "FontHeight": 9.5},
     )
     y += 30
     _add_control(
@@ -890,11 +912,9 @@ def build_controls_into_container(container, ctx):
 
 
 def attach_listeners(container, ctrl):
-    tf_search = container.getControl("tfSearch")
-    if tf_search:
-        tf_search.addTextListener(SearchTextListener(ctrl))
     cb_surah = container.getControl("cbSurah")
     if cb_surah:
+        cb_surah.addTextListener(SearchTextListener(ctrl))
         cb_surah.addItemListener(SurahItemListener(ctrl))
     btn = container.getControl("btnInsert")
     if btn:
