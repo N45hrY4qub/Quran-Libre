@@ -442,8 +442,10 @@ class QuranLibreController:
             except Exception:
                 pass
 
-            surah_num_for_trans = get_surah_field(
-                self.selected_surah, ["id", "number", "nomor", "surah"], 1
+            surah_num_for_trans = (
+                self.surahs.index(self.selected_surah) + 1
+                if self.selected_surah in self.surahs
+                else get_surah_field(self.selected_surah, ["id", "number", "nomor", "surah"], 1)
             )
 
             parts = []
