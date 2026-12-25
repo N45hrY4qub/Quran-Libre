@@ -8,6 +8,6 @@
   <identifier value="com.quranlibre.extension"/>
   <version value="1.2.1"/>
   <update-download>
-    <src xlink:href="https://github.com/N45hrY4qub/Quran-Libre/releases/download/v1.2.0/QuranLibre.oxt"/>
+    <src xlink:href="https://github.com/N45hrY4qub/Quran-Libre/releases/download/v1.2.1/QuranLibre.oxt"/>
   </update-download>
 </description>
